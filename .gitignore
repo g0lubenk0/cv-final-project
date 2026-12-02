@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+.deps/
+wheels/
+raw_samples/
+models/*.onnx
+.idea/
+.gigaide/
+.env
