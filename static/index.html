@@ -26,6 +26,7 @@
           <p class="brand__subtitle">Фильтры на Canvas и «умные» операции OpenCV на сервере</p>
         </div>
       </div>
+      <a class="header__link" href="/api/operations" target="_blank" rel="noreferrer">API операций</a>
     </div>
   </header>
 
@@ -57,12 +58,16 @@
     <section id="workspace" class="workspace" hidden aria-label="Рабочая область">
       <div class="card viewer">
         <div class="viewer__bar">
-          <span class="viewer__label">Предпросмотр</span>
+          <span class="viewer__label">Результат</span>
           <span id="image-info" class="viewer__info"></span>
         </div>
 
         <div id="stage" class="viewer__stage">
           <canvas id="canvas" class="canvas"></canvas>
+          <div id="loading" class="loading" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span class="loading__text">Обрабатываем…</span>
+          </div>
         </div>
 
         <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -97,6 +102,51 @@
             <input id="gamma" type="range" min="20" max="300" step="5" value="100">
             <output class="slider__value" for="gamma">1.00</output>
           </label>
+        </div>
+
+        <div class="panel__group">
+          <h2 class="panel__title">
+            Умные операции
+            <span class="badge badge--server">на сервере</span>
+          </h2>
+
+          <div class="ops">
+            <button class="btn btn--op" type="button" data-operation="detect_faces">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <circle cx="9" cy="10" r="3"></circle>
+                <path d="M4 19c1.4-3.3 2.9-4.7 5-4.7s3.6 1.4 5 4.7"></path>
+                <path d="M17 7h4M19 5v4M17 14h4M19 12v4"></path>
+              </svg>
+              <span>
+                <strong>Найти лица</strong>
+                <small>каскад Хаара</small>
+              </span>
+            </button>
+
+            <button class="btn btn--op" type="button" data-operation="denoise">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 15c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0"></path>
+                <path d="M4 9c2.5-3.5 5-3.5 7.5 0s5 3.5 7.5 0"></path>
+                <path d="M3 19.5h18"></path>
+              </svg>
+              <span>
+                <strong>Убрать шум</strong>
+                <small>медианный + билатеральный</small>
+              </span>
+            </button>
+
+            <button class="btn btn--op" type="button" data-operation="find_edges">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 16l4-6 4 4 3-5 5 9z"></path>
+                <path d="M4 20h16"></path>
+                <circle cx="17" cy="6" r="1.6"></circle>
+              </svg>
+              <span>
+                <strong>Найти контуры</strong>
+                <small>детектор Кэнни</small>
+              </span>
+            </button>
+          </div>
         </div>
 
         <div class="panel__actions">

@@ -3,13 +3,16 @@
 (() => {
   const MAX_BYTES = 10 * 1024 * 1024;
   const MAX_SIDE = 1920;
+  const REQUEST_TIMEOUT_MS = 90_000;
   const ALLOWED_EXTENSIONS = ["jpg", "jpeg", "png", "bmp", "webp"];
 
   const els = {
     dropzone: document.getElementById("dropzone"),
     fileInput: document.getElementById("file-input"),
     workspace: document.getElementById("workspace"),
+    stage: document.getElementById("stage"),
     canvas: document.getElementById("canvas"),
+    loading: document.getElementById("loading"),
     status: document.getElementById("status"),
     imageInfo: document.getElementById("image-info"),
     alert: document.getElementById("alert"),
@@ -21,6 +24,7 @@
     brightness: document.getElementById("brightness"),
     contrast: document.getElementById("contrast"),
     gamma: document.getElementById("gamma"),
+    opButtons: Array.from(document.querySelectorAll("[data-operation]")),
     toggleButtons: Array.from(document.querySelectorAll("[data-toggle]")),
     sampleButtons: Array.from(document.querySelectorAll("[data-example]")),
     sliders: [
@@ -34,7 +38,10 @@
     source: null,
     current: null,
     fileName: "photo",
+    lastOperation: null,
     filters: { invert: false, grayscale: false, brightness: 0, contrast: 1, gamma: 1 },
+    busy: false,
+    controller: null,
     renderQueued: false,
   };
 
@@ -100,6 +107,23 @@
         strong.textContent = chunk.strong;
         els.status.append(strong);
       }
+    });
+  };
+
+  const setBusy = (busy) => {
+    state.busy = busy;
+    els.loading.hidden = !busy;
+    els.stage.setAttribute("aria-busy", String(busy));
+
+    const controls = [
+      els.download,
+      els.resetFilters,
+      ...els.opButtons,
+      ...els.toggleButtons,
+      ...els.sliders,
+    ];
+    controls.forEach((control) => {
+      control.disabled = busy;
     });
   };
 
@@ -241,6 +265,7 @@
   const setSource = (bitmap, name) => {
     state.source = fitToLimit(bitmap);
     state.current = state.source;
+    state.lastOperation = null;
     state.fileName = name;
 
     els.workspace.hidden = false;
@@ -252,6 +277,8 @@
   };
 
   const loadFile = async (file) => {
+    if (state.busy) return;
+
     const problem = validateFile(file);
     if (problem) {
       showAlert(problem);
@@ -296,7 +323,6 @@
   ["dragleave", "dragend"].forEach((type) => {
     els.dropzone.addEventListener(type, (event) => {
       event.preventDefault();
-      event.stopPropagation();
       els.dropzone.classList.remove("is-dragover");
     });
   });
@@ -314,6 +340,7 @@
   });
 
   const loadExample = async (name) => {
+    if (state.busy) return;
     hideAlert();
     setStatus("Загружаем пример…");
     try {
@@ -332,6 +359,120 @@
     button.addEventListener("click", () => loadExample(button.dataset.example));
   });
 
+  const sourceToBlob = (image) =>
+    new Promise((resolve, reject) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("toBlob"))),
+        "image/jpeg",
+        0.92
+      );
+    });
+
+  const readErrorMessage = async (response) => {
+    try {
+      const data = await response.json();
+      if (data && typeof data.error === "string") return data.error;
+    } catch {
+      return `Сервер вернул ошибку ${response.status} ${response.statusText || ""}`.trim() + ".";
+    }
+  };
+
+  const updateStatusFromHeaders = (headers, operation) => {
+    const chunks = [];
+
+    const faces = headers.get("X-Faces");
+    if (faces !== null) {
+      chunks.push(
+        faces === "0"
+          ? { strong: "Лица не найдены" }
+          : { strong: `Найдено лиц: ${faces}` }
+      );
+      if (faces === "0") chunks.push("попробуйте фото с фронтальным лицом");
+    }
+
+    const density = headers.get("X-Edge-Density");
+    if (density !== null) {
+      chunks.push({ strong: `Контуры: ${density} %` });
+      chunks.push("доля пикселей-границ");
+    }
+
+    if (operation === "denoise") {
+      chunks.push({ strong: "Шумоподавление" });
+      chunks.push("медианный + билатеральный фильтр");
+    }
+
+    const elapsed = headers.get("X-Elapsed-Ms");
+    if (elapsed) chunks.push(`${Math.round(Number(elapsed))} мс`);
+
+    if (headers.get("X-Scaled") === "1") chunks.push("уменьшено до 1920 px");
+
+    setStatus(...chunks);
+  };
+
+  const runOperation = async (operation) => {
+    if (state.busy || !state.source) return;
+
+    setBusy(true);
+    hideAlert();
+    setStatus("Отправляем изображение на сервер…");
+
+    let timeoutId = null;
+    try {
+      const blob = await sourceToBlob(state.source);
+      const form = new FormData();
+      form.append("operation", operation);
+      form.append("image", blob, `${state.fileName}.jpg`);
+
+      state.controller = new AbortController();
+      timeoutId = setTimeout(() => state.controller.abort(), REQUEST_TIMEOUT_MS);
+
+      const response = await fetch("/api/process", {
+        method: "POST",
+        body: form,
+        signal: state.controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response));
+      }
+
+      const bitmap = await decodeImage(await response.blob());
+      state.current = bitmap;
+      state.lastOperation = operation;
+
+      els.imageInfo.textContent = `${state.fileName} · ${bitmap.width}×${bitmap.height} px`;
+      render();
+      updateStatusFromHeaders(response.headers, operation);
+    } catch (error) {
+      if (error.name === "AbortError") {
+        showAlert(
+          "Сервер не ответил за 90 секунд. Проверьте, что он запущен, и попробуйте ещё раз."
+        );
+      } else if (error instanceof TypeError) {
+        showAlert(
+          "Сервер недоступен. Запустите его командой «python app.py» и повторите попытку."
+        );
+      } else if (error instanceof Error && error.message) {
+        showAlert(error.message);
+      } else {
+        showAlert("Не удалось выполнить операцию. Попробуйте ещё раз.");
+      }
+      setStatus("");
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      state.controller = null;
+      setBusy(false);
+    }
+  };
+
+  els.opButtons.forEach((button) => {
+    button.addEventListener("click", () => runOperation(button.dataset.operation));
+  });
+
   els.download.addEventListener("click", () => {
     if (!state.current) return;
     els.canvas.toBlob(
@@ -342,7 +483,7 @@
         }
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);
-        link.download = `${state.fileName}_edited.jpg`;
+        link.download = `${state.fileName}_${state.lastOperation || "edited"}.jpg`;
         document.body.append(link);
         link.click();
         link.remove();
@@ -359,8 +500,10 @@
   });
 
   els.reset.addEventListener("click", () => {
+    if (state.controller) state.controller.abort();
     state.source = null;
     state.current = null;
+    state.lastOperation = null;
     state.fileName = "photo";
 
     els.workspace.hidden = true;
@@ -372,6 +515,7 @@
     resetFilters();
     setStatus("");
     hideAlert();
+    setBusy(false);
   });
 
   els.alertClose.addEventListener("click", hideAlert);
@@ -381,4 +525,18 @@
   });
 
   syncControls();
+  setBusy(false);
+
+  const params = new URLSearchParams(window.location.search);
+  const requestedExample = params.get("example");
+  const requestedOperation = params.get("operation");
+
+  if (requestedExample) {
+    loadExample(requestedExample).then(() => {
+      const known = els.opButtons.some(
+        (button) => button.dataset.operation === requestedOperation
+      );
+      if (requestedOperation && known) runOperation(requestedOperation);
+    });
+  }
 })();
