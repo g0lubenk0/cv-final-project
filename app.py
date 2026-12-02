@@ -12,7 +12,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 import config
-from services import cv_ops
+from services import cv_ops, style_transfer
 from services.errors import AppError, UnknownOperationError
 from services.image_io import decode_image, encode_jpeg, fit_for_processing
 from services.validation import read_upload
@@ -35,7 +35,12 @@ def create_app() -> Flask:
 
     @app.get("/api/operations")
     def operations():
-        return jsonify({"operations": cv_ops.available_operations()})
+        return jsonify(
+            {
+                "operations": cv_ops.available_operations(),
+                "styles": style_transfer.available_styles(),
+            }
+        )
 
     @app.post("/api/process")
     def process():
@@ -53,11 +58,15 @@ def create_app() -> Flask:
                 f"Доступные операции: {', '.join(cv_ops.OPERATIONS)}."
             )
 
+        options: dict[str, str] = {}
+        if operation_name == "style_transfer":
+            options["style"] = style_transfer.resolve_style(request.form.get("style")).name
+
         raw = read_upload(request.files.get("image"))
         image = decode_image(raw)
         image, was_scaled = fit_for_processing(image)
 
-        result, meta = cv_ops.run_operation(operation_name, image)
+        result, meta = cv_ops.run_operation(operation_name, image, options)
         payload = encode_jpeg(result)
 
         response = Response(payload, mimetype="image/jpeg")
@@ -68,6 +77,8 @@ def create_app() -> Flask:
             response.headers["X-Faces"] = str(meta["faces"])
         if "edge_density" in meta:
             response.headers["X-Edge-Density"] = str(meta["edge_density"])
+        if "style" in meta:
+            response.headers["X-Style"] = meta["style"]
         response.headers["Cache-Control"] = "no-store"
         return response
 

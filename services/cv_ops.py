@@ -14,6 +14,7 @@ from typing import Any, Callable
 import cv2
 import numpy as np
 
+from . import style_transfer as style_transfer_module
 from .errors import UnknownOperationError
 
 FACE_COLOR = (86, 196, 92)
@@ -81,6 +82,11 @@ def find_edges(image: np.ndarray, **_options: Any) -> tuple[np.ndarray, dict]:
     return result, {"edge_density": round(density, 1)}
 
 
+def apply_style(image: np.ndarray, style: str = "", **_options: Any) -> tuple[np.ndarray, dict]:
+    """Переносит художественный стиль готовой моделью Fast Neural Style."""
+    return style_transfer_module.stylize(image, style)
+
+
 @dataclass(frozen=True)
 class Operation:
     """Описание операции для API и интерфейса."""
@@ -94,6 +100,7 @@ OPERATIONS: dict[str, Operation] = {
     "detect_faces": Operation("detect_faces", "Найти и выделить лица", detect_faces),
     "denoise": Operation("denoise", "Убрать шум", denoise),
     "find_edges": Operation("find_edges", "Найти контуры предметов", find_edges),
+    "style_transfer": Operation("style_transfer", "Перенести стиль", apply_style),
 }
 
 

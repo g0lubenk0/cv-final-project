@@ -146,6 +146,28 @@
                 <small>детектор Кэнни</small>
               </span>
             </button>
+
+            <button class="btn btn--op" type="button" data-operation="style_transfer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a9 9 0 1 0 0 18h1.4a2.6 2.6 0 0 0 0-5.2h-.9a2 2 0 0 1 0-4h3.9A4.6 4.6 0 0 0 21 7.2 4.9 4.9 0 0 0 16.4 3z"></path>
+                <circle cx="8.2" cy="9" r="1"></circle>
+                <circle cx="8.2" cy="14" r="1"></circle>
+                <circle cx="12.5" cy="7" r="1"></circle>
+              </svg>
+              <span>
+                <strong>Перенести стиль</strong>
+                <small>Fast Neural Style, cv2.dnn</small>
+              </span>
+            </button>
+
+            <div class="style-row">
+              <label class="style-row__label" for="style-select">Стиль</label>
+              <select id="style-select" class="select" aria-label="Стиль переноса">
+                <option value="mosaic" selected>Mosaic</option>
+                <option value="candy">Candy</option>
+                <option value="udnie">Udnie</option>
+              </select>
+            </div>
           </div>
         </div>
 

@@ -37,3 +37,17 @@ class UnknownOperationError(AppError):
 
     status = 400
     code = "unknown_operation"
+
+
+class UnknownStyleError(AppError):
+    """Запрошен стиль переноса, которого нет в списке."""
+
+    status = 400
+    code = "unknown_style"
+
+
+class ModelMissingError(AppError):
+    """Файл модели не скачан, операция временно недоступна."""
+
+    status = 503
+    code = "model_missing"

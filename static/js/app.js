@@ -25,6 +25,8 @@
     contrast: document.getElementById("contrast"),
     gamma: document.getElementById("gamma"),
     opButtons: Array.from(document.querySelectorAll("[data-operation]")),
+    styleButton: document.querySelector("[data-operation='style_transfer']"),
+    styleSelect: document.getElementById("style-select"),
     toggleButtons: Array.from(document.querySelectorAll("[data-toggle]")),
     sampleButtons: Array.from(document.querySelectorAll("[data-example]")),
     sliders: [
@@ -43,6 +45,7 @@
     busy: false,
     controller: null,
     renderQueued: false,
+    stylesAvailable: true,
   };
 
   const formatBytes = (bytes) => {
@@ -110,6 +113,13 @@
     });
   };
 
+  const syncStyleControls = () => {
+    if (!els.styleButton || !els.styleSelect) return;
+    const disabled = state.busy || !state.stylesAvailable;
+    els.styleButton.disabled = disabled;
+    els.styleSelect.disabled = disabled;
+  };
+
   const setBusy = (busy) => {
     state.busy = busy;
     els.loading.hidden = !busy;
@@ -125,6 +135,46 @@
     controls.forEach((control) => {
       control.disabled = busy;
     });
+
+    syncStyleControls();
+  };
+
+  const loadStyles = async () => {
+    if (!els.styleSelect || !els.styleButton) return;
+    try {
+      const response = await fetch("/api/operations");
+      if (!response.ok) return;
+
+      const data = await response.json();
+      const styles = Array.isArray(data.styles) ? data.styles : [];
+      if (!styles.length) return;
+
+      const current = els.styleSelect.value;
+      els.styleSelect.replaceChildren();
+
+      styles.forEach((style) => {
+        const option = document.createElement("option");
+        option.value = style.name;
+        option.textContent = style.available ? style.title : `${style.title} (модель не скачана)`;
+        option.disabled = !style.available;
+        els.styleSelect.append(option);
+      });
+
+      const available = styles.filter((style) => style.available);
+      state.stylesAvailable = available.length > 0;
+
+      if (state.stylesAvailable) {
+        const known = available.some((style) => style.name === current);
+        els.styleSelect.value = known ? current : available[0].name;
+        els.styleButton.title = "";
+      } else {
+        els.styleButton.title = "Модели стиля не скачаны. Выполните: python download_models.py";
+      }
+
+      syncStyleControls();
+    } catch {
+      return;
+    }
   };
 
   const hasFilters = () =>
@@ -405,6 +455,12 @@
       chunks.push("медианный + билатеральный фильтр");
     }
 
+    const style = headers.get("X-Style");
+    if (style) {
+      chunks.push({ strong: `Стиль: ${style}` });
+      chunks.push("Fast Neural Style");
+    }
+
     const elapsed = headers.get("X-Elapsed-Ms");
     if (elapsed) chunks.push(`${Math.round(Number(elapsed))} мс`);
 
@@ -426,6 +482,9 @@
       const form = new FormData();
       form.append("operation", operation);
       form.append("image", blob, `${state.fileName}.jpg`);
+      if (operation === "style_transfer") {
+        form.append("style", els.styleSelect.value);
+      }
 
       state.controller = new AbortController();
       timeoutId = setTimeout(() => state.controller.abort(), REQUEST_TIMEOUT_MS);
@@ -530,13 +589,23 @@
   const params = new URLSearchParams(window.location.search);
   const requestedExample = params.get("example");
   const requestedOperation = params.get("operation");
+  const requestedStyle = params.get("style");
 
-  if (requestedExample) {
-    loadExample(requestedExample).then(() => {
-      const known = els.opButtons.some(
-        (button) => button.dataset.operation === requestedOperation
+  loadStyles().then(() => {
+    if (requestedStyle) {
+      const option = Array.from(els.styleSelect.options).find(
+        (item) => item.value === requestedStyle && !item.disabled
       );
-      if (requestedOperation && known) runOperation(requestedOperation);
-    });
-  }
+      if (option) els.styleSelect.value = requestedStyle;
+    }
+
+    if (requestedExample) {
+      loadExample(requestedExample).then(() => {
+        const known = els.opButtons.some(
+          (button) => button.dataset.operation === requestedOperation
+        );
+        if (requestedOperation && known) runOperation(requestedOperation);
+      });
+    }
+  });
 })();
