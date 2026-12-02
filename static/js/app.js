@@ -17,13 +17,25 @@
     alertClose: document.getElementById("alert-close"),
     download: document.getElementById("download"),
     reset: document.getElementById("reset"),
+    resetFilters: document.getElementById("reset-filters"),
+    brightness: document.getElementById("brightness"),
+    contrast: document.getElementById("contrast"),
+    gamma: document.getElementById("gamma"),
+    toggleButtons: Array.from(document.querySelectorAll("[data-toggle]")),
     sampleButtons: Array.from(document.querySelectorAll("[data-example]")),
+    sliders: [
+      document.getElementById("brightness"),
+      document.getElementById("contrast"),
+      document.getElementById("gamma"),
+    ],
   };
 
   const state = {
     source: null,
     current: null,
     fileName: "photo",
+    filters: { invert: false, grayscale: false, brightness: 0, contrast: 1, gamma: 1 },
+    renderQueued: false,
   };
 
   const formatBytes = (bytes) => {
@@ -91,6 +103,50 @@
     });
   };
 
+  const hasFilters = () =>
+    state.filters.invert ||
+    state.filters.grayscale ||
+    state.filters.brightness !== 0 ||
+    state.filters.contrast !== 1 ||
+    state.filters.gamma !== 1;
+
+  const buildLut = ({ brightness, contrast, gamma }) => {
+    const lut = new Uint8Array(256);
+    const shift = brightness / 100;
+    for (let i = 0; i < 256; i += 1) {
+      let value = i / 255;
+      if (gamma !== 1) value = Math.pow(value, 1 / gamma);
+      value = (value - 0.5) * contrast + 0.5 + shift;
+      lut[i] = Math.max(0, Math.min(255, Math.round(value * 255)));
+    }
+    return lut;
+  };
+
+  const applyFilters = (pixels) => {
+    const { invert, grayscale } = state.filters;
+    const lut = buildLut(state.filters);
+
+    for (let i = 0; i < pixels.length; i += 4) {
+      let r = lut[pixels[i]];
+      let g = lut[pixels[i + 1]];
+      let b = lut[pixels[i + 2]];
+
+      if (grayscale) {
+        const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = g = b = gray;
+      }
+      if (invert) {
+        r = 255 - r;
+        g = 255 - g;
+        b = 255 - b;
+      }
+
+      pixels[i] = r;
+      pixels[i + 1] = g;
+      pixels[i + 2] = b;
+    }
+  };
+
   const render = () => {
     const image = state.current;
     if (!image) return;
@@ -101,7 +157,73 @@
 
     const context = els.canvas.getContext("2d", { willReadFrequently: true });
     context.drawImage(image, 0, 0, width, height);
+
+    if (hasFilters()) {
+      const frame = context.getImageData(0, 0, width, height);
+      applyFilters(frame.data);
+      context.putImageData(frame, 0, 0);
+    }
   };
+
+  const scheduleRender = () => {
+    if (state.renderQueued) return;
+    state.renderQueued = true;
+    requestAnimationFrame(() => {
+      state.renderQueued = false;
+      render();
+    });
+  };
+
+  const syncControls = () => {
+    const { invert, grayscale, brightness, contrast, gamma } = state.filters;
+
+    els.toggleButtons.forEach((button) => {
+      const isActive = button.dataset.toggle === "invert" ? invert : grayscale;
+      button.setAttribute("aria-pressed", String(isActive));
+    });
+
+    els.brightness.value = String(brightness);
+    els.brightness.nextElementSibling.value = String(brightness);
+
+    els.contrast.value = String(Math.round(contrast * 100));
+    els.contrast.nextElementSibling.value = `${Math.round(contrast * 100)} %`;
+
+    els.gamma.value = String(Math.round(gamma * 100));
+    els.gamma.nextElementSibling.value = gamma.toFixed(2);
+  };
+
+  const resetFilters = () => {
+    state.filters = { invert: false, grayscale: false, brightness: 0, contrast: 1, gamma: 1 };
+    syncControls();
+    scheduleRender();
+  };
+
+  els.toggleButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.toggle;
+      state.filters[key] = !state.filters[key];
+      syncControls();
+      scheduleRender();
+    });
+  });
+
+  els.brightness.addEventListener("input", () => {
+    state.filters.brightness = Number(els.brightness.value);
+    els.brightness.nextElementSibling.value = els.brightness.value;
+    scheduleRender();
+  });
+
+  els.contrast.addEventListener("input", () => {
+    state.filters.contrast = Number(els.contrast.value) / 100;
+    els.contrast.nextElementSibling.value = `${els.contrast.value} %`;
+    scheduleRender();
+  });
+
+  els.gamma.addEventListener("input", () => {
+    state.filters.gamma = Number(els.gamma.value) / 100;
+    els.gamma.nextElementSibling.value = state.filters.gamma.toFixed(2);
+    scheduleRender();
+  });
 
   const fitToLimit = (bitmap) => {
     const longest = Math.max(bitmap.width, bitmap.height);
@@ -124,7 +246,8 @@
     els.workspace.hidden = false;
     els.imageInfo.textContent = `${name} · ${state.source.width}×${state.source.height} px`;
 
-    setStatus("Изображение загружено.");
+    resetFilters();
+    setStatus("Изображение загружено. Примените фильтр или «умную» операцию.");
     render();
   };
 
@@ -230,6 +353,11 @@
     );
   });
 
+  els.resetFilters.addEventListener("click", () => {
+    resetFilters();
+    setStatus("Фильтры сброшены.");
+  });
+
   els.reset.addEventListener("click", () => {
     state.source = null;
     state.current = null;
@@ -241,6 +369,7 @@
     els.canvas.height = 0;
     els.fileInput.value = "";
 
+    resetFilters();
     setStatus("");
     hideAlert();
   });
@@ -250,4 +379,6 @@
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") hideAlert();
   });
+
+  syncControls();
 })();
